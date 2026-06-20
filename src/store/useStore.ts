@@ -145,6 +145,20 @@ function buildDemoData() {
   return { products, nodes, materials, conversions, priceLogs: [] as PriceLog[] };
 }
 
+function reorderSiblings(nodes: IngredientNode[], parentId: string | null, productId: string): IngredientNode[] {
+  const siblings = nodes
+    .filter((n) => n.parentId === parentId && n.productId === productId)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const reorderMap = new Map<string, number>();
+  siblings.forEach((s, i) => reorderMap.set(s.id, i));
+  return nodes.map((n) => {
+    const newOrder = reorderMap.get(n.id);
+    return newOrder !== undefined && newOrder !== n.sortOrder
+      ? { ...n, sortOrder: newOrder }
+      : n;
+  });
+}
+
 function deleteNodeRecursive(id: string, nodes: IngredientNode[]): IngredientNode[] {
   const children = nodes.filter((n) => n.parentId === id);
   let remaining = nodes.filter((n) => n.id !== id);
@@ -246,6 +260,9 @@ export const useStore = create<AppState>()(
           const siblings = get().nodes.filter(
             (n) => n.parentId === parentId && n.productId === productId
           );
+          const maxSort = siblings.length > 0
+            ? Math.max(...siblings.map((s) => s.sortOrder))
+            : -1;
           const node: IngredientNode = {
             id: genId(),
             productId,
@@ -255,7 +272,7 @@ export const useStore = create<AppState>()(
             unit: data.unit ?? "kg",
             materialId: data.materialId ?? null,
             isLeaf: data.isLeaf ?? true,
-            sortOrder: siblings.length,
+            sortOrder: maxSort + 1,
           };
           set((state) => ({
             nodes: [...state.nodes, node],
@@ -279,8 +296,9 @@ export const useStore = create<AppState>()(
             const node = state.nodes.find((n) => n.id === id);
             if (!node || node.parentId === null) return state;
             const remaining = deleteNodeRecursive(id, state.nodes);
+            const reordered = reorderSiblings(remaining, node.parentId, node.productId);
             return {
-              nodes: remaining,
+              nodes: reordered,
               selectedNodeId:
                 state.selectedNodeId === id ? null : state.selectedNodeId,
             };
@@ -302,12 +320,15 @@ export const useStore = create<AppState>()(
               .sort((a, b) => a.sortOrder - b.sortOrder);
             const idx = siblings.findIndex((n) => n.id === id);
             if (idx <= 0) return state;
-            const prevSibling = siblings[idx - 1];
+            [siblings[idx - 1], siblings[idx]] = [siblings[idx], siblings[idx - 1]];
+            const reorderMap = new Map<string, number>();
+            siblings.forEach((s, i) => reorderMap.set(s.id, i));
             return {
               nodes: state.nodes.map((n) => {
-                if (n.id === id) return { ...n, sortOrder: prevSibling.sortOrder };
-                if (n.id === prevSibling.id) return { ...n, sortOrder: node.sortOrder };
-                return n;
+                const newOrder = reorderMap.get(n.id);
+                return newOrder !== undefined && newOrder !== n.sortOrder
+                  ? { ...n, sortOrder: newOrder }
+                  : n;
               }),
             };
           }),
@@ -322,12 +343,15 @@ export const useStore = create<AppState>()(
               .sort((a, b) => a.sortOrder - b.sortOrder);
             const idx = siblings.findIndex((n) => n.id === id);
             if (idx < 0 || idx >= siblings.length - 1) return state;
-            const nextSibling = siblings[idx + 1];
+            [siblings[idx], siblings[idx + 1]] = [siblings[idx + 1], siblings[idx]];
+            const reorderMap = new Map<string, number>();
+            siblings.forEach((s, i) => reorderMap.set(s.id, i));
             return {
               nodes: state.nodes.map((n) => {
-                if (n.id === id) return { ...n, sortOrder: nextSibling.sortOrder };
-                if (n.id === nextSibling.id) return { ...n, sortOrder: node.sortOrder };
-                return n;
+                const newOrder = reorderMap.get(n.id);
+                return newOrder !== undefined && newOrder !== n.sortOrder
+                  ? { ...n, sortOrder: newOrder }
+                  : n;
               }),
             };
           }),
